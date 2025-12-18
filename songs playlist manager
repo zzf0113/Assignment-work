@@ -1,0 +1,258 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+class Song
+{
+    public string Title { get; }
+    public string Artist { get; }
+    public string Album { get; }
+    public int DurationSeconds { get; }
+    public string Genre { get; }
+
+    public Song(string title, string artist, string album, int durationSeconds, string genre)
+    {
+        Title = title?.Trim() ?? "";
+        Artist = artist?.Trim() ?? "";
+        Album = album?.Trim() ?? "";
+        DurationSeconds = durationSeconds;
+        Genre = genre?.Trim() ?? "";
+    }
+
+    public override string ToString()
+    {
+        int m = DurationSeconds / 60, s = DurationSeconds % 60;
+        return $"{Title} | {Artist} | {Album} | {m}:{s:D2} | {Genre}";
+    }
+}
+
+class Program
+{
+    static readonly LinkedList<Song> Playlist = new();                 // doubly linked list
+    static LinkedListNode<Song> Current = null;                        // current pointer
+    static readonly Dictionary<string, Song> Downloaded = new(StringComparer.OrdinalIgnoreCase);
+
+    static void Main()
+    {
+        Seed();
+
+        while (true)
+        {
+            Console.WriteLine("\n=== PLAYLIST MANAGER ===");
+            Console.WriteLine("1) View playlist");
+            Console.WriteLine("2) View current song");
+            Console.WriteLine("3) Next song");
+            Console.WriteLine("4) Previous song");
+            Console.WriteLine("5) Add song");
+            Console.WriteLine("6) Remove song by title");
+            Console.WriteLine("7) Search song by title");
+            Console.WriteLine("8) Shuffle playlist");
+            Console.WriteLine("9) Sort playlist");
+            Console.WriteLine("10) Share a song");
+            Console.WriteLine("11) Download a song");
+            Console.WriteLine("12) View downloaded songs");
+            Console.WriteLine("0) Exit");
+            Console.Write("Choose: ");
+
+            switch (Console.ReadLine()?.Trim())
+            {
+                case "1": ViewPlaylist(); break;
+                case "2": ViewCurrent(); break;
+                case "3": MoveNext(); break;
+                case "4": MovePrev(); break;
+                case "5": AddSongFlow(); break;
+                case "6": RemoveSongFlow(); break;
+                case "7": SearchSongFlow(); break;
+                case "8": ShuffleFlow(); break;
+                case "9": SortFlow(); break;
+                case "10": ShareFlow(); break;
+                case "11": DownloadFlow(); break;
+                case "12": ViewDownloads(); break;
+                case "0": return;
+                default: Console.WriteLine("Invalid option."); break;
+            }
+        }
+    }
+
+    // ---------- Core Helpers ----------
+    static LinkedListNode<Song> FindNodeByTitle(string title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return null;
+        for (var n = Playlist.First; n != null; n = n.Next)
+            if (string.Equals(n.Value.Title, title.Trim(), StringComparison.OrdinalIgnoreCase))
+                return n;
+        return null;
+    }
+
+    static void EnsureCurrent()
+    {
+        if (Current == null) Current = Playlist.First;
+    }
+
+    // ---------- Features ----------
+    static void ViewPlaylist()
+    {
+        if (Playlist.Count == 0) { Console.WriteLine("Playlist is empty."); return; }
+        EnsureCurrent();
+
+        Console.WriteLine("\n--- PLAYLIST ---");
+        int i = 1;
+        for (var n = Playlist.First; n != null; n = n.Next, i++)
+        {
+            string mark = (n == Current) ? "  <== CURRENT" : "";
+            Console.WriteLine($"{i}. {n.Value}{mark}");
+        }
+    }
+
+    static void ViewCurrent()
+    {
+        EnsureCurrent();
+        Console.WriteLine(Current == null ? "No current song." : "Current: " + Current.Value);
+    }
+
+    static void MoveNext()
+    {
+        EnsureCurrent();
+        if (Current?.Next == null) Console.WriteLine("No next song.");
+        else { Current = Current.Next; ViewCurrent(); }
+    }
+
+    static void MovePrev()
+    {
+        EnsureCurrent();
+        if (Current?.Previous == null) Console.WriteLine("No previous song.");
+        else { Current = Current.Previous; ViewCurrent(); }
+    }
+
+    static void AddSongFlow()
+    {
+        Console.Write("Title: "); var title = Console.ReadLine();
+        Console.Write("Artist: "); var artist = Console.ReadLine();
+        Console.Write("Album: "); var album = Console.ReadLine();
+        Console.Write("Duration (seconds): ");
+        if (!int.TryParse(Console.ReadLine(), out int sec) || sec <= 0) { Console.WriteLine("Invalid duration."); return; }
+        Console.Write("Genre: "); var genre = Console.ReadLine();
+
+        Playlist.AddLast(new Song(title, artist, album, sec, genre));
+        EnsureCurrent();
+        Console.WriteLine("Song added.");
+    }
+
+    static void RemoveSongFlow()
+    {
+        Console.Write("Title to remove: ");
+        var node = FindNodeByTitle(Console.ReadLine());
+        if (node == null) { Console.WriteLine("Song not found."); return; }
+
+        // move current if we're deleting it
+        if (node == Current) Current = node.Next ?? node.Previous;
+
+        Playlist.Remove(node);
+        if (Playlist.Count == 0) Current = null;
+
+        Console.WriteLine("Song removed.");
+    }
+
+    static void SearchSongFlow()
+    {
+        Console.Write("Title to search: ");
+        var node = FindNodeByTitle(Console.ReadLine());
+        Console.WriteLine(node == null ? "Song not found." : "Found: " + node.Value);
+    }
+
+    static void ShuffleFlow()
+    {
+        if (Playlist.Count <= 1) { Console.WriteLine("Not enough songs to shuffle."); return; }
+
+        var list = Playlist.ToList();
+        var rng = new Random();
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            int j = rng.Next(i + 1);
+            (list[i], list[j]) = (list[j], list[i]);
+        }
+
+        Playlist.Clear();
+        foreach (var s in list) Playlist.AddLast(s);
+        Current = Playlist.First;
+
+        Console.WriteLine("Playlist shuffled.");
+        ViewCurrent();
+    }
+
+    static void SortFlow()
+    {
+        if (Playlist.Count <= 1) { Console.WriteLine("Not enough songs to sort."); return; }
+
+        Console.WriteLine("Sort by: 1) Artist  2) Duration");
+        var choice = Console.ReadLine()?.Trim();
+
+        var list = Playlist.ToList();
+        list = choice switch
+        {
+            "1" => list.OrderBy(s => s.Artist, StringComparer.OrdinalIgnoreCase)
+                      .ThenBy(s => s.Title, StringComparer.OrdinalIgnoreCase).ToList(),
+            "2" => list.OrderBy(s => s.DurationSeconds)
+                      .ThenBy(s => s.Title, StringComparer.OrdinalIgnoreCase).ToList(),
+            _ => null
+        };
+
+        if (list == null) { Console.WriteLine("Invalid sort choice."); return; }
+
+        Playlist.Clear();
+        foreach (var s in list) Playlist.AddLast(s);
+        Current = Playlist.First;
+
+        Console.WriteLine("Playlist sorted.");
+        ViewCurrent();
+    }
+
+    static void ShareFlow()
+    {
+        Console.Write("Friend name: ");
+        var friend = Console.ReadLine()?.Trim();
+        if (string.IsNullOrWhiteSpace(friend)) { Console.WriteLine("Name cannot be empty."); return; }
+
+        Console.Write("Song title to share: ");
+        var node = FindNodeByTitle(Console.ReadLine());
+        if (node == null) { Console.WriteLine("Song not found, cannot share."); return; }
+
+        Console.WriteLine($" \"{node.Value.Title}\" was shared to {friend}.");
+    }
+
+    static void DownloadFlow()
+    {
+        Console.Write("Song title to download: ");
+        var node = FindNodeByTitle(Console.ReadLine());
+        if (node == null) { Console.WriteLine("Song not found, cannot download."); return; }
+
+        if (Downloaded.ContainsKey(node.Value.Title))
+        {
+            Console.WriteLine("Already downloaded.");
+            return;
+        }
+
+        Downloaded[node.Value.Title] = node.Value;
+        Console.WriteLine($"Song Downloaded: {node.Value.Title}");
+    }
+
+    static void ViewDownloads()
+    {
+        Console.WriteLine("\n--- DOWNLOADED SONGS ---");
+        if (Downloaded.Count == 0) { Console.WriteLine("No downloaded songs yet."); return; }
+
+        int i = 1;
+        foreach (var s in Downloaded.Values)
+            Console.WriteLine($"{i++}. {s}");
+    }
+
+    static void Seed()
+    {
+        Playlist.AddLast(new Song("Blinding Lights", "The Weeknd", "After Hours", 200, "Pop"));
+        Playlist.AddLast(new Song("Shape of You", "Ed Sheeran", "Divide", 233, "Pop"));
+        Playlist.AddLast(new Song("Smells Like Teen Spirit", "Nirvana", "Nevermind", 301, "Rock"));
+        Playlist.AddLast(new Song("Bad Guy", "Billie Eilish", "When We All Fall Asleep", 194, "Pop"));
+        Playlist.AddLast(new Song("Lose Yourself", "Eminem", "8 Mile", 326, "Hip-Hop"));
+        Current = Playlist.First;
+    }
+}
