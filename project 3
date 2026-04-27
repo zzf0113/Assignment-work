@@ -1,1 +1,133 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+
+class Edge
+{
+    public string Target { get; set; }
+    public int Weight { get; set; }
+
+    public Edge(string target, int weight = 1)
+    {
+        Target = target;
+        Weight = weight;
+    }
+}
+
+class Graph
+{
+    private Dictionary<string, List<Edge>> adjacencyList = new();
+
+    public void AddEdge(string source, string target, int weight = 1)
+    {
+        if (!adjacencyList.ContainsKey(source)) adjacencyList[source] = new List<Edge>();
+        if (!adjacencyList.ContainsKey(target)) adjacencyList[target] = new List<Edge>();
+
+        adjacencyList[source].Add(new Edge(target, weight));
+        adjacencyList[target].Add(new Edge(source, weight));
+    }
+
+    public void LoadUnweightedCsv(string path)
+    {
+        var lines = File.ReadAllLines(path).Skip(1);
+        foreach (var line in lines)
+        {
+            var parts = line.Split(',');
+            if (parts.Length >= 2)
+                AddEdge(parts[0].Trim(), parts[1].Trim());
+        }
+    }
+
+    public void LoadWeightedCsv(string path)
+    {
+        var lines = File.ReadAllLines(path).Skip(1);
+        foreach (var line in lines)
+        {
+            var parts = line.Split(',');
+            if (parts.Length >= 3)
+                AddEdge(parts[0].Trim(), parts[1].Trim(), int.Parse(parts[2].Trim()));
+        }
+    }
+
+    public Dictionary<string, int> BFS(string start)
+    {
+        var distances = adjacencyList.Keys.ToDictionary(k => k, k => int.MaxValue);
+        var q = new Queue<string>();
+        distances[start] = 0;
+        q.Enqueue(start);
+
+        while (q.Count > 0)
+        {
+            var current = q.Dequeue();
+            foreach (var edge in adjacencyList[current])
+            {
+                if (distances[edge.Target] == int.MaxValue)
+                {
+                    distances[edge.Target] = distances[current] + 1;
+                    q.Enqueue(edge.Target);
+                }
+            }
+        }
+        return distances;
+    }
+
+    public Dictionary<string, int> Dijkstra(string start)
+    {
+        var distances = adjacencyList.Keys.ToDictionary(k => k, k => int.MaxValue);
+        var pq = new PriorityQueue<string, int>();
+        distances[start] = 0;
+        pq.Enqueue(start, 0);
+
+        while (pq.Count > 0)
+        {
+            pq.TryDequeue(out string current, out int currentDist);
+            if (currentDist > distances[current]) continue;
+
+            foreach (var edge in adjacencyList[current])
+            {
+                int newDist = currentDist + edge.Weight;
+                if (newDist < distances[edge.Target])
+                {
+                    distances[edge.Target] = newDist;
+                    pq.Enqueue(edge.Target, newDist);
+                }
+            }
+        }
+        return distances;
+    }
+
+    public double CalculateInfluenceScore(string node, bool weighted)
+    {
+        var distances = weighted ? Dijkstra(node) : BFS(node);
+        double sum = distances.Where(d => d.Key != node && d.Value != int.MaxValue).Sum(d => d.Value);
+        return (adjacencyList.Count - 1) / sum;
+    }
+
+    public void PrintAllInfluenceScores(bool weighted)
+    {
+        foreach (var node in adjacencyList.Keys)
+        {
+            double score = CalculateInfluenceScore(node, weighted);
+            Console.WriteLine($"{node}: {score:F2}");
+        }
+    }
+}
+
+class Program
+{
+    static void Main()
+    {
+        Console.WriteLine("Unweighted Network:");
+        Graph g1 = new Graph();
+        g1.LoadUnweightedCsv("unweighted_network.csv");
+        g1.PrintAllInfluenceScores(false);
+
+        Console.WriteLine("\nWeighted Network:");
+        Graph g2 = new Graph();
+        g2.LoadWeightedCsv("weighted_network.csv");
+        g2.PrintAllInfluenceScores(true);
+    }
+}
 
